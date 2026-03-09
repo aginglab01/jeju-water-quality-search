@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>제주 수도꼭지 수질 검색</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Apple SD Gothic Neo','맑은 고딕',sans-serif; }
+#map { position:fixed; top:0; left:0; width:100%; height:100%; z-index:1; }
+#search-bar {
+  position:fixed; top:16px; left:50%; transform:translateX(-50%);
+  z-index:1000; display:flex; gap:8px; width:min(600px,90vw);
+  background:white; padding:10px 14px; border-radius:12px;
+  box-shadow:0 4px 16px rgba(0,0,0,0.2);
+}
+#search-input {
+  flex:1; border:1.5px solid #ddd; border-radius:8px;
+  padding:10px 14px; font-size:15px; outline:none;
+}
+#search-input:focus { border-color:#0077b6; }
+#search-btn {
+  background:#0077b6; color:white; border:none;
+  padding:10px 18px; border-radius:8px; font-size:14px;
+  cursor:pointer; font-weight:bold; white-space:nowrap;
+}
+#search-btn:hover { background:#005f92; }
+#result-panel {
+  position:fixed; right:0; top:0; bottom:0; width:360px;
+  background:white; z-index:1000; overflow-y:auto;
+  box-shadow:-4px 0 20px rgba(0,0,0,0.15);
+  transform:translateX(100%); transition:transform 0.3s ease;
+}
+#result-panel.open { transform:translateX(0); }
+#panel-header {
+  background:#0077b6; color:white; padding:16px 20px;
+  display:flex; justify-content:space-between; align-items:center;
+  position:sticky; top:0; z-index:10;
+}
+#panel-close { background:none; border:none; color:white; font-size:22px; cursor:pointer; }
+.section { padding:16px 20px; border-bottom:1px solid #f0f0f0; }
+.section-title { font-size:12px; font-weight:bold; color:#888; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:10px; }
+.input-addr { background:#e0f2fe; border-radius:8px; padding:10px 14px; font-size:14px; color:#0077b6; font-weight:bold; word-break:break-all; }
+.plant-badge { display:inline-block; padding:4px 12px; border-radius:20px; color:white; font-size:13px; font-weight:bold; margin-bottom:8px; }
+.quality-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+.quality-card { background:#f8f9fa; border-radius:8px; padding:10px 12px; border-left:3px solid #ddd; }
+.quality-card.good { border-left-color:#34a853; }
+.quality-card.warn { border-left-color:#fbbc04; }
+.quality-card.bad  { border-left-color:#ea4335; }
+.quality-label { font-size:11px; color:#888; margin-bottom:2px; }
+.quality-value { font-size:18px; font-weight:bold; color:#222; }
+.quality-unit  { font-size:11px; color:#888; }
+.quality-std   { font-size:10px; color:#aaa; margin-top:2px; }
+.nearby-list { display:flex; flex-direction:column; gap:8px; }
+.nearby-item {
+  background:#f8f9fa; border-radius:8px; padding:10px 12px;
+  cursor:pointer; border:1.5px solid transparent; transition:all 0.15s;
+}
+.nearby-item:hover { border-color:#0077b6; background:#e0f2fe; }
+.nearby-rank { font-size:11px; color:#888; margin-bottom:3px; }
+.nearby-addr { font-size:13px; font-weight:bold; color:#222; margin-bottom:4px; }
+.nearby-meta { font-size:12px; color:#555; }
+.nearby-dist { color:#0077b6; font-weight:bold; }
+#loading {
+  position:fixed; top:80px; left:50%; transform:translateX(-50%);
+  background:rgba(0,0,0,0.75); color:white; padding:10px 20px;
+  border-radius:20px; font-size:14px; z-index:2000; display:none;
+}
+.legend {
+  position:fixed; bottom:30px; left:20px; z-index:1000;
+  background:white; padding:12px 16px; border-radius:10px;
+  box-shadow:0 2px 10px rgba(0,0,0,0.15); font-size:12px;
+  max-height:60vh; overflow-y:auto;
+}
+.legend-title { font-weight:bold; margin-bottom:8px; font-size:13px; }
+.legend-item { display:flex; align-items:center; gap:8px; margin:3px 0; }
+.legend-dot { width:12px; height:12px; border-radius:50%; flex-shrink:0; }
+#history-dropdown {
+  position:fixed; top:72px; left:50%; transform:translateX(-50%);
+  width:min(600px,90vw); background:white; border-radius:10px;
+  box-shadow:0 4px 16px rgba(0,0,0,0.18); z-index:999;
+  display:none; overflow:hidden;
+}
+#history-dropdown.open { display:block; }
+.history-header {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:10px 14px 6px; font-size:12px; color:#888; font-weight:bold;
+}
+.history-clear { background:none; border:none; color:#ea4335; font-size:12px; cursor:pointer; }
+.history-item {
+  padding:9px 16px; font-size:14px; cursor:pointer;
+  border-top:1px solid #f0f0f0; display:flex; align-items:center; gap:8px;
+}
+.history-item:hover { background:#f5f5f5; }
+.history-icon { color:#aaa; font-size:13px; }
+.history-text { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.history-time { font-size:11px; color:#bbb; }
+#history-btn {
+  background:none; border:1.5px solid #ddd; border-radius:8px;
+  padding:10px 12px; cursor:pointer; color:#555; font-size:16px;
+  flex-shrink:0; transition:border-color 0.15s;
+}
+#history-btn:hover { border-color:#0077b6; color:#0077b6; }
+#update-badge {
+  position:fixed; bottom:30px; right:20px; z-index:1000;
+  background:white; padding:8px 14px; border-radius:20px;
+  box-shadow:0 2px 8px rgba(0,0,0,0.15); font-size:11px; color:#888;
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="search-bar">
+  <input id="search-input" type="text"
+    placeholder="제주 주소 입력  예) 서귀포시 동홍북로22번길 5  또는  제주시 연삼로 19"
+    autocomplete="off"/>
+  <button id="search-btn" onclick="search()">검색</button>
+  <button id="history-btn" onclick="toggleHistory()" title="최근 검색">🕐</button>
+</div>
+<div id="history-dropdown">
+  <div class="history-header">
+    <span>최근 검색</span>
+    <button class="history-clear" onclick="clearHistory()">전체 삭제</button>
+  </div>
+  <div id="history-list"></div>
+</div>
+<div id="loading">🔍 주소 검색 중...</div>
+<div id="result-panel">
+  <div id="panel-header">
+    <span>수질 검색 결과</span>
+    <button id="panel-close" onclick="closePanel()">×</button>
+  </div>
+  <div id="panel-body"></div>
+</div>
+<div class="legend">
+  <div class="legend-title">정수장</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#e74c3c"></div>강정</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#3498db"></div>구좌</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#2ecc71"></div>금악</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#f39c12"></div>남원</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#9b59b6"></div>남원(우도)</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#1abc9c"></div>도련</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#e67e22"></div>별도봉</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#27ae60"></div>서광</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#c0392b"></div>애월</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#2980b9"></div>어승생</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#8e44ad"></div>오라</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#16a085"></div>월산</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#d35400"></div>유수암</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#2c3e50"></div>조천</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#7f8c8d"></div>추자</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#6c5ce7"></div>토평</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#00b894"></div>한림</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#fd79a8"></div>회수</div>
+  <div style="margin-top:8px;font-size:11px;color:#888">클릭 시 수질 정보 확인<br><span id="legend-count"></span>개 측정지점 | 2024~2026년</div>
+</div>
+<script>
+const PLANT_COLORS = {
+  '강정':'#e74c3c','구좌':'#3498db','금악':'#2ecc71','남원':'#f39c12',
+  '남원(우도)':'#9b59b6','도련':'#1abc9c','별도봉':'#e67e22','서광':'#27ae60',
+  '애월':'#c0392b','어승생':'#2980b9','오라':'#8e44ad','월산':'#16a085',
+  '유수암':'#d35400','조천':'#2c3e50','추자':'#7f8c8d','토평':'#6c5ce7',
+  '한림':'#00b894','회수':'#fd79a8'
+};
+
+const HISTORY_KEY = 'jeju_water_search_history';
+const MAX_HISTORY = 20;
+
+function saveToHistory(q){ let h=getHistory().filter(x=>x.query!==q); h.unshift({query:q,time:Date.now()}); if(h.length>MAX_HISTORY)h=h.slice(0,MAX_HISTORY); localStorage.setItem(HISTORY_KEY,JSON.stringify(h)); }
+function getHistory(){ try{return JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');}catch(e){return[];} }
+function clearHistory(){ localStorage.removeItem(HISTORY_KEY); renderHistory(); document.getElementById('history-dropdown').classList.remove('open'); }
+function renderHistory(){
+  const h=getHistory(), list=document.getElementById('history-list');
+  if(!h.length){list.innerHTML='<div class="history-item" style="color:#bbb;cursor:default">검색 기록이 없습니다</div>';return;}
+  list.innerHTML=h.map(x=>`<div class="history-item" onclick="fillSearch('${x.query.replace(/'/g,"\'")}')"><span class="history-icon">🕐</span><span class="history-text">${x.query}</span><span class="history-time">${timeAgo(x.time)}</span></div>`).join('');
+}
+function timeAgo(t){ const s=Math.floor((Date.now()-t)/1000); if(s<60)return s+'초 전'; if(s<3600)return Math.floor(s/60)+'분 전'; if(s<86400)return Math.floor(s/3600)+'시간 전'; return Math.floor(s/86400)+'일 전'; }
+function toggleHistory(){ const d=document.getElementById('history-dropdown'); d.classList.toggle('open'); if(d.classList.contains('open'))renderHistory(); }
+function fillSearch(q){ document.getElementById('search-input').value=q; document.getElementById('history-dropdown').classList.remove('open'); search(); }
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+const POINTS = [
+{addr:"서귀포시 1100로",lat:33.3064624780814,lon:126.45718704082,plant:"회수",type:"수도꼭지 일반",cl:0.703,bact:0.0,cnt:10},
+{addr:"서귀포시 1100로 36",lat:33.2539617242919,lon:126.435329455528,plant:"회수",type:"수도꼭지 일반",cl:0.65,bact:1.75,cnt:16},
+{addr:"서귀포시 남원읍 남원체육관로",lat:33.2788798061628,lon:126.704131045807,plant:"남원",type:"수도꼭지 일반",cl:0.689,bact:0.0,cnt:20},
+{addr:"서귀포시 남원읍 남원체육관로 1-7",lat:33.2757236838277,lon:126.6863103846,plant:"남원",type:"수도꼭지 일반",cl:0.545,bact:0.0,cnt:15},
+{addr:"서귀포시 남원읍 남원체육관로 342",lat:33.2814336421901,lon:126.721200904465,plant:"남원",type:"수도꼭지 일반",cl:0.485,bact:0.0,cnt:15},
+{addr:"서귀포시 남원읍 남한로",lat:33.295969272432,lon:126.707351538704,plant:"남원",type:"수도꼭지 일반",cl:0.687,bact:0.0,cnt:10},
+{addr:"서귀포시 남원읍 남한로 431",lat:33.3118525431188,lon:126.695166862817,plant:"남원",type:"수도꼭지 일반",cl:0.576,bact:0.0,cnt:15},
+{addr:"서귀포시 남원읍 한신로",lat:33.3124880251694,lon:126.720079152425,plant:"남원",type:"수도꼭지 일반",cl:0.632,bact:0.0,cnt:10},
+{addr:"서귀포시 남원읍 한신로 207",lat:33.3104438264341,lon:126.713421739819,plant:"남원",type:"수도꼭지 일반",cl:0.585,bact:0.0,cnt:15},
+{addr:"서귀포시 대정읍 동일하모로",lat:33.2274119639457,lon:126.244488440002,plant:"서광",type:"수도꼭지 노후",cl:0.55,bact:0.0,cnt:10},
+{addr:"서귀포시 대정읍 동일하모로 99",lat:33.2285398425659,lon:126.243073064545,plant:"서광",type:"수도꼭지 노후",cl:0.506,bact:0.0,cnt:16},
+{addr:"서귀포시 대정읍 동일하모로149번길",lat:33.2273974332496,lon:126.248370838512,plant:"서광",type:"수도꼭지 일반",cl:0.585,bact:0.0,cnt:10},
+{addr:"서귀포시 대정읍 동일하모로149번길 12",lat:33.2265936350042,lon:126.249130582061,plant:"서광",type:"수도꼭지 일반",cl:0.485,bact:0.0,cnt:15},
+{addr:"서귀포시 대정읍 송악관광로143번길",lat:33.2223800273771,lon:126.278304490709,plant:"서광",type:"수도꼭지 일반",cl:0.535,bact:0.0,cnt:10},
+{addr:"서귀포시 대정읍 송악관광로143번길 21",lat:33.2217039982078,lon:126.268731596211,plant:"서광",type:"수도꼭지 일반",cl:0.435,bact:1.333,cnt:15},
+{addr:"서귀포시 대정읍 안성리",lat:33.2605831235043,lon:126.285710783126,plant:"서광",type:"수도꼭지 일반",cl:0.555,bact:0.0,cnt:10},
+{addr:"서귀포시 대정읍 안성리 1640",lat:33.2506798120282,lon:126.279084493355,plant:"서광",type:"수도꼭지 일반",cl:0.514,bact:0.0,cnt:15},
+{addr:"서귀포시 대정읍 에듀시티로",lat:33.2852910766627,lon:126.279116939737,plant:"서광",type:"수도꼭지 일반",cl:0.515,bact:0.0,cnt:10},
+{addr:"서귀포시 대정읍 에듀시티로 238",lat:33.2789362501311,lon:126.273274761791,plant:"서광",type:"수도꼭지 일반",cl:0.481,bact:0.0,cnt:15},
+{addr:"서귀포시 동홍북로22번길",lat:33.2582899346765,lon:126.570650426181,plant:"강정",type:"수도꼭지 일반",cl:0.686,bact:0.0,cnt:10},
+{addr:"서귀포시 동홍북로22번길 5",lat:33.2586845424783,lon:126.570875259844,plant:"강정",type:"수도꼭지 일반",cl:0.615,bact:0.0,cnt:15},
+{addr:"서귀포시 성산읍 난산로",lat:33.4047941471666,lon:126.853134417751,plant:"남원",type:"수도꼭지 일반",cl:0.607,bact:0.0,cnt:10},
+{addr:"서귀포시 성산읍 난산로 39",lat:33.4011787385134,lon:126.870791619256,plant:"남원",type:"수도꼭지 일반",cl:0.588,bact:0.0,cnt:15},
+{addr:"서귀포시 신서귀로97번길",lat:33.2543106733702,lon:126.506815148923,plant:"회수",type:"수도꼭지 일반",cl:0.595,bact:0.0,cnt:10},
+{addr:"서귀포시 신서귀로97번길 84",lat:33.2514950342691,lon:126.505012610223,plant:"회수",type:"수도꼭지 일반",cl:0.554,bact:0.0,cnt:16},
+{addr:"서귀포시 신서로",lat:33.2555766277315,lon:126.505357362016,plant:"강정",type:"수도꼭지 일반",cl:0.59,bact:0.0,cnt:10},
+{addr:"서귀포시 신서로 39",lat:33.2536221650665,lon:126.504879891012,plant:"강정",type:"수도꼭지 일반",cl:0.541,bact:0.0,cnt:15},
+{addr:"서귀포시 안덕면 감산중로",lat:33.2595387128683,lon:126.352600737515,plant:"서광",type:"수도꼭지 일반",cl:0.495,bact:0.0,cnt:10},
+{addr:"서귀포시 안덕면 감산중로 29",lat:33.2594752694773,lon:126.353889342329,plant:"서광",type:"수도꼭지 일반",cl:0.471,bact:0.0,cnt:15},
+{addr:"서귀포시 안덕면 사계남로",lat:33.2279100195993,lon:126.30291109491,plant:"서광",type:"수도꼭지 노후",cl:0.55,bact:0.0,cnt:10},
+{addr:"서귀포시 안덕면 사계남로 202",lat:33.231106935618,lon:126.30876965809,plant:"서광",type:"수도꼭지 노후",cl:0.529,bact:0.0,cnt:16},
+{addr:"서귀포시 안덕면 사계중앙로",lat:33.2295014608829,lon:126.296918637437,plant:"서광",type:"수도꼭지 일반",cl:0.54,bact:0.0,cnt:10},
+{addr:"서귀포시 안덕면 사계중앙로 33",lat:33.2288728775454,lon:126.296986640444,plant:"서광",type:"수도꼭지 일반",cl:0.525,bact:0.2,cnt:15},
+{addr:"서귀포시 안덕면 화순로",lat:33.2463821681363,lon:126.332935120468,plant:"서광",type:"수도꼭지 일반",cl:0.507,bact:0.0,cnt:10},
+{addr:"서귀포시 안덕면 화순로 121-5",lat:33.2459848713283,lon:126.333532265531,plant:"서광",type:"수도꼭지 일반",cl:0.468,bact:0.0,cnt:15},
+{addr:"서귀포시 용흥로",lat:33.252391048245,lon:126.479435943542,plant:"강정",type:"수도꼭지 노후",cl:0.685,bact:0.0,cnt:10},
+{addr:"서귀포시 용흥로 55",lat:33.251456142324,lon:126.482414485004,plant:"강정",type:"수도꼭지 노후",cl:0.627,bact:0.0,cnt:16},
+{addr:"서귀포시 월드컵로",lat:33.2404621082826,lon:126.505381126083,plant:"강정",type:"수도꼭지 일반",cl:0.64,bact:0.0,cnt:10},
+{addr:"서귀포시 월드컵로 59-5",lat:33.244746758614,lon:126.507203860575,plant:"강정",type:"수도꼭지 일반",cl:0.584,bact:0.0,cnt:15},
+{addr:"서귀포시 일주동로",lat:33.3063521868068,lon:126.774431188467,plant:"토평",type:"수도꼭지 노후",cl:0.585,bact:0.0,cnt:10},
+{addr:"서귀포시 일주동로 8820",lat:33.2558401795332,lon:126.546512149742,plant:"토평",type:"수도꼭지 노후",cl:0.477,bact:0.0,cnt:16},
+{addr:"서귀포시 중문관광로",lat:33.244946442101,lon:126.418916875895,plant:"회수",type:"수도꼭지 노후",cl:0.707,bact:0.0,cnt:10},
+{addr:"서귀포시 중문관광로 348",lat:33.2510993151025,lon:126.431720952756,plant:"회수",type:"수도꼭지 노후",cl:0.654,bact:0.0,cnt:16},
+{addr:"서귀포시 중산간서로",lat:33.280749678297,lon:126.357646083474,plant:"회수",type:"수도꼭지 노후",cl:0.661,bact:0.0,cnt:10},
+{addr:"서귀포시 중산간서로 647-11",lat:33.2616482114364,lon:126.445866387403,plant:"회수",type:"수도꼭지 노후",cl:0.631,bact:0.0,cnt:16},
+{addr:"서귀포시 중앙로",lat:33.256510259503,lon:126.560419809918,plant:"토평",type:"수도꼭지 노후",cl:0.645,bact:0.0,cnt:10},
+{addr:"서귀포시 중앙로 120",lat:33.2556473089753,lon:126.561875777375,plant:"토평",type:"수도꼭지 노후",cl:0.542,bact:0.688,cnt:16},
+{addr:"서귀포시 천제연로185번길",lat:33.2527281454355,lon:126.424652828397,plant:"강정",type:"수도꼭지 노후",cl:0.724,bact:0.0,cnt:10},
+{addr:"서귀포시 천제연로185번길 11-1",lat:33.2530810951189,lon:126.424391896577,plant:"강정",type:"수도꼭지 노후",cl:0.672,bact:0.812,cnt:16},
+{addr:"서귀포시 토평로",lat:33.2738239476763,lon:126.589699082061,plant:"토평",type:"수도꼭지 일반",cl:0.686,bact:0.0,cnt:10},
+{addr:"서귀포시 토평로 43",lat:33.2703884637145,lon:126.589068254229,plant:"토평",type:"수도꼭지 일반",cl:0.664,bact:0.0,cnt:16},
+{addr:"서귀포시 표선면 토산중앙로",lat:33.3281192598477,lon:126.766267267301,plant:"남원",type:"수도꼭지 노후",cl:0.593,bact:0.0,cnt:10},
+{addr:"서귀포시 표선면 토산중앙로 68-9",lat:33.312573782944,lon:126.777225871706,plant:"남원",type:"수도꼭지 노후",cl:0.511,bact:0.0,cnt:16},
+{addr:"서귀포시 표선면 표선백사로110번길",lat:33.3215781466972,lon:126.840016902413,plant:"남원",type:"수도꼭지 일반",cl:0.61,bact:0.0,cnt:20},
+{addr:"서귀포시 표선면 표선백사로110번길 17-10",lat:33.3237750711332,lon:126.83849598152,plant:"남원",type:"수도꼭지 일반",cl:0.448,bact:0.0,cnt:31},
+{addr:"서귀포시 호근로26번길",lat:33.2526407705734,lon:126.52734041691,plant:"강정",type:"수도꼭지 일반",cl:0.595,bact:0.0,cnt:10},
+{addr:"서귀포시 호근로26번길 10",lat:33.2540349214845,lon:126.52683294162,plant:"강정",type:"수도꼭지 일반",cl:0.532,bact:0.0,cnt:15},
+{addr:"애월읍 광령북8길",lat:33.4664498067579,lon:126.439914769707,plant:"애월",type:"수도꼭지 일반",cl:0.59,bact:0.0,cnt:5},
+{addr:"애월읍 광령북8길 4-1",lat:33.4692260981707,lon:126.440218349852,plant:"애월",type:"수도꼭지 일반",cl:0.467,bact:0.0,cnt:3},
+{addr:"애월읍 중산간서로",lat:33.4029815362464,lon:126.28946629641,plant:"애월",type:"수도꼭지 일반",cl:0.57,bact:0.0,cnt:5},
+{addr:"애월읍 중산간서로 6703-11",lat:33.4622726167214,lon:126.445022172007,plant:"애월",type:"수도꼭지 일반",cl:0.583,bact:0.0,cnt:3},
+{addr:"제주 서귀포시 동홍동",lat:33.2579021227103,lon:126.56887224757,plant:"남원",type:"수도꼭지 일반",cl:0.63,bact:0.0,cnt:10},
+{addr:"제주 서귀포시 동홍동 87-3",lat:33.2581059464829,lon:126.571000001604,plant:"남원",type:"수도꼭지 일반",cl:0.57,bact:0.0,cnt:15},
+{addr:"제주 서귀포시 중산간서로",lat:33.280749678297,lon:126.357646083474,plant:"회수",type:"수도꼭지 일반",cl:0.66,bact:0.0,cnt:10},
+{addr:"제주 서귀포시 중산간서로 654",lat:33.2633031192926,lon:126.445336278152,plant:"회수",type:"수도꼭지 일반",cl:0.638,bact:0.0,cnt:16},
+{addr:"제주 제주시 삼봉로",lat:33.5059182453672,lon:126.591771881664,plant:"도련",type:"수도꼭지 일반",cl:0.445,bact:0.0,cnt:10},
+{addr:"제주 제주시 삼봉로 115-1",lat:33.5110399071184,lon:126.590098954535,plant:"도련",type:"수도꼭지 일반",cl:0.477,bact:0.0,cnt:15},
+{addr:"제주 제주시 서광로21길",lat:33.5017334750963,lon:126.5220102616,plant:"오라",type:"수도꼭지 일반",cl:0.595,bact:0.0,cnt:10},
+{addr:"제주 제주시 서광로21길 4-6",lat:33.5002234051077,lon:126.52271354111,plant:"오라",type:"수도꼭지 일반",cl:0.498,bact:0.0,cnt:16},
+{addr:"제주시 1100로",lat:33.4147319050213,lon:126.481756023529,plant:"애월",type:"수도꼭지 일반",cl:0.557,bact:0.0,cnt:10},
+{addr:"제주시 1100로 3213",lat:33.4723734166954,lon:126.481670922303,plant:"애월",type:"수도꼭지 일반",cl:0.513,bact:0.0,cnt:15},
+{addr:"제주시 간월동로",lat:33.4873467372432,lon:126.547238209161,plant:"어승생",type:"수도꼭지 노후",cl:0.303,bact:0.0,cnt:10},
+{addr:"제주시 간월동로 30",lat:33.4861000313404,lon:126.545937595887,plant:"어승생",type:"수도꼭지 노후",cl:0.326,bact:0.0,cnt:16},
+{addr:"제주시 거로남6길",lat:33.5085010143309,lon:126.562547400656,plant:"별도봉",type:"수도꼭지 일반",cl:0.549,bact:0.0,cnt:10},
+{addr:"제주시 거로남6길 40",lat:33.5084402338437,lon:126.563975899873,plant:"별도봉",type:"수도꼭지 일반",cl:0.487,bact:0.0,cnt:15},
+{addr:"제주시 건주로3길",lat:33.516217561577,lon:126.581599535336,plant:"도련",type:"수도꼭지 일반",cl:0.36,bact:0.0,cnt:10},
+{addr:"제주시 건주로3길 11",lat:33.5161331511871,lon:126.581406413315,plant:"도련",type:"수도꼭지 일반",cl:0.391,bact:0.0,cnt:15},
+{addr:"제주시 구좌읍 김녕로",lat:33.5556854993575,lon:126.754658885219,plant:"구좌",type:"수도꼭지 노후",cl:0.585,bact:0.0,cnt:10},
+{addr:"제주시 구좌읍 김녕로 118-20",lat:33.5526669517662,lon:126.750770106007,plant:"구좌",type:"수도꼭지 노후",cl:0.591,bact:0.0,cnt:16},
+{addr:"제주시 구좌읍 덕평로",lat:33.5015603794975,lon:126.775288399149,plant:"구좌",type:"수도꼭지 일반",cl:0.655,bact:0.0,cnt:10},
+{addr:"제주시 구좌읍 덕평로 325-3",lat:33.503686082524,lon:126.767133218372,plant:"구좌",type:"수도꼭지 일반",cl:0.582,bact:0.6,cnt:15},
+{addr:"제주시 구좌읍 일주동로",lat:33.5552745201279,lon:126.736649477072,plant:"구좌",type:"수도꼭지 일반",cl:0.583,bact:0.0,cnt:10},
+{addr:"제주시 구좌읍 일주동로 2045",lat:33.5515776131146,lon:126.748790629525,plant:"구좌",type:"수도꼭지 일반",cl:0.59,bact:0.0,cnt:15},
+{addr:"제주시 구좌읍 행원로7길",lat:33.55533210535,lon:126.807093856652,plant:"구좌",type:"수도꼭지 일반",cl:0.635,bact:0.0,cnt:10},
+{addr:"제주시 구좌읍 행원로7길 18-12",lat:33.5547111023382,lon:126.807799275378,plant:"구좌",type:"수도꼭지 일반",cl:0.573,bact:0.0,cnt:15},
+{addr:"제주시 금악남2길 1",lat:33.356645461697,lon:126.296355632695,plant:"금악",type:"수도꼭지 노후",cl:0.5,bact:0.0,cnt:2},
+{addr:"제주시 내도3길",lat:33.4946797262874,lon:126.439327064277,plant:"월산",type:"수도꼭지 노후",cl:0.407,bact:0.0,cnt:10},
+{addr:"제주시 내도3길 4-1",lat:33.4944174229981,lon:126.439858399464,plant:"월산",type:"수도꼭지 노후",cl:0.446,bact:0.0,cnt:16},
+{addr:"제주시 도두일동",lat:33.5010079784121,lon:126.474247107518,plant:"월산",type:"수도꼭지 일반",cl:0.47,bact:0.0,cnt:10},
+{addr:"제주시 도두일동 1987",lat:33.5026751249345,lon:126.468629698961,plant:"월산",type:"수도꼭지 일반",cl:0.439,bact:0.0,cnt:16},
+{addr:"제주시 도련일동",lat:33.5056080947016,lon:126.589288767792,plant:"도련",type:"수도꼭지 노후",cl:0.558,bact:0.0,cnt:10},
+{addr:"제주시 도련일동 2264-9",lat:33.508925989778,lon:126.585049401577,plant:"도련",type:"수도꼭지 노후",cl:0.554,bact:0.0,cnt:16},
+{addr:"제주시 도리중길",lat:33.5021627590157,lon:126.463568034562,plant:"월산",type:"수도꼭지 일반",cl:0.493,bact:0.0,cnt:10},
+{addr:"제주시 도리중길 41",lat:33.5021952604429,lon:126.462288694061,plant:"월산",type:"수도꼭지 일반",cl:0.472,bact:0.0,cnt:16},
+{addr:"제주시 동대1길",lat:33.5169314468429,lon:126.537770935486,plant:"별도봉",type:"수도꼭지 일반",cl:0.6,bact:0.0,cnt:10},
+{addr:"제주시 동대1길 20",lat:33.5174824507601,lon:126.537927199811,plant:"별도봉",type:"수도꼭지 일반",cl:0.533,bact:0.0,cnt:15},
+{addr:"제주시 매촌서2길",lat:33.5134190430188,lon:126.589938773073,plant:"도련",type:"수도꼭지 일반",cl:0.5,bact:0.0,cnt:10},
+{addr:"제주시 매촌서2길 11-5",lat:33.5138186718314,lon:126.589434459172,plant:"도련",type:"수도꼭지 일반",cl:0.514,bact:0.0,cnt:15},
+{addr:"제주시 벌랑길",lat:33.524397789047,lon:126.576688647907,plant:"도련",type:"수도꼭지 일반",cl:0.48,bact:0.0,cnt:10},
+{addr:"제주시 벌랑길 73",lat:33.5268933336932,lon:126.576065044693,plant:"도련",type:"수도꼭지 일반",cl:0.555,bact:0.0,cnt:15},
+{addr:"제주시 비월길",lat:33.4839583664625,lon:126.497125517628,plant:"유수암",type:"수도꼭지 일반",cl:0.6,bact:0.0,cnt:10},
+{addr:"제주시 비월길 36",lat:33.4823489871086,lon:126.496872398061,plant:"유수암",type:"수도꼭지 일반",cl:0.519,bact:0.0,cnt:16},
+{addr:"제주시 산록북로",lat:33.4262431304756,lon:126.537477132035,plant:"어승생",type:"수도꼭지 일반",cl:0.572,bact:0.0,cnt:10},
+{addr:"제주시 산록북로 421-1",lat:33.4266199894809,lon:126.531444515992,plant:"어승생",type:"수도꼭지 일반",cl:0.579,bact:0.0,cnt:16},
+{addr:"제주시 산천단동3길",lat:33.4492156630049,lon:126.559003490408,plant:"어승생",type:"수도꼭지 일반",cl:0.545,bact:0.0,cnt:10},
+{addr:"제주시 산천단동3길 8",lat:33.448611974833,lon:126.559771453639,plant:"어승생",type:"수도꼭지 일반",cl:0.484,bact:0.0,cnt:16},
+{addr:"제주시 삼양이동",lat:33.5228672016556,lon:126.584664643949,plant:"도련",type:"수도꼭지 노후",cl:0.532,bact:0.0,cnt:10},
+{addr:"제주시 삼양이동 2100-2",lat:33.5242251542806,lon:126.581977244578,plant:"도련",type:"수도꼭지 노후",cl:0.516,bact:0.0,cnt:16},
+{addr:"제주시 서문로",lat:33.5107372981304,lon:126.51546367059,plant:"오라",type:"수도꼭지 일반",cl:0.397,bact:0.0,cnt:10},
+{addr:"제주시 서문로 47",lat:33.51229725808,lon:126.51660188314,plant:"오라",type:"수도꼭지 일반",cl:0.414,bact:0.0,cnt:16},
+{addr:"제주시 설촌로10길",lat:33.5239904019316,lon:126.583482498846,plant:"도련",type:"수도꼭지 일반",cl:0.495,bact:0.0,cnt:10},
+{addr:"제주시 설촌로10길 23",lat:33.5241204660644,lon:126.583927957314,plant:"도련",type:"수도꼭지 일반",cl:0.502,bact:0.0,cnt:15},
+{addr:"제주시 수덕5길",lat:33.4846958032369,lon:126.474211943224,plant:"월산",type:"수도꼭지 일반",cl:0.585,bact:0.0,cnt:10},
+{addr:"제주시 수덕5길 71-4",lat:33.482646657179,lon:126.472258487744,plant:"월산",type:"수도꼭지 일반",cl:0.516,bact:0.0,cnt:16},
+{addr:"제주시 수덕9길",lat:33.4853639470493,lon:126.473420191214,plant:"유수암",type:"수도꼭지 일반",cl:0.54,bact:0.0,cnt:10},
+{addr:"제주시 수덕9길 12",lat:33.487604110023,lon:126.476010216611,plant:"유수암",type:"수도꼭지 일반",cl:0.511,bact:0.0,cnt:16},
+{addr:"제주시 신대로",lat:33.4894139889569,lon:126.496591378651,plant:"애월",type:"수도꼭지 일반",cl:0.555,bact:0.0,cnt:4},
+{addr:"제주시 신대로 97",lat:33.488531927378,lon:126.496849451464,plant:"애월",type:"수도꼭지 일반",cl:0.454,bact:0.0,cnt:11},
+{addr:"제주시 신대로13길",lat:33.4876200318802,lon:126.499113454934,plant:"오라",type:"수도꼭지 일반",cl:0.613,bact:0.0,cnt:10},
+{addr:"제주시 신대로13길 26-1",lat:33.4874686418296,lon:126.499311125725,plant:"오라",type:"수도꼭지 일반",cl:0.505,bact:0.0,cnt:16},
+{addr:"제주시 신대로8길",lat:33.4919448547289,lon:126.493473408587,plant:"오라",type:"수도꼭지 노후",cl:0.602,bact:0.0,cnt:10},
+{addr:"제주시 신대로8길 42",lat:33.4929818810815,lon:126.492529690185,plant:"오라",type:"수도꼭지 노후",cl:0.442,bact:0.0,cnt:16},
+{addr:"제주시 아란서길",lat:33.4701916247602,lon:126.540333450216,plant:"유수암",type:"수도꼭지 일반",cl:0.525,bact:0.0,cnt:10},
+{addr:"제주시 아란서길 103",lat:33.4695503597796,lon:126.540441831331,plant:"유수암",type:"수도꼭지 일반",cl:0.495,bact:0.0,cnt:16},
+{addr:"제주시 애월읍 광령북8길",lat:33.4664498067579,lon:126.439914769707,plant:"애월",type:"수도꼭지 일반",cl:0.6,bact:0.0,cnt:1},
+{addr:"제주시 애월읍 광령북8길 4-1",lat:33.4692260981707,lon:126.440218349852,plant:"애월",type:"수도꼭지 일반",cl:0.45,bact:0.0,cnt:1},
+{addr:"제주시 애월읍 광령자종길",lat:33.4660844568055,lon:126.423410121185,plant:"애월",type:"수도꼭지 노후",cl:0.625,bact:0.0,cnt:10},
+{addr:"제주시 애월읍 광령자종길 1",lat:33.4640227631611,lon:126.423269193914,plant:"애월",type:"수도꼭지 노후",cl:0.605,bact:0.0,cnt:16},
+{addr:"제주시 애월읍 광성로",lat:33.4590071721967,lon:126.426117777807,plant:"애월",type:"수도꼭지 일반",cl:0.505,bact:0.0,cnt:10},
+{addr:"제주시 애월읍 광성로 276",lat:33.4592578632562,lon:126.436228652961,plant:"애월",type:"수도꼭지 일반",cl:0.559,bact:0.0,cnt:16},
+{addr:"제주시 애월읍 봉성로",lat:33.4178400604965,lon:126.312304355137,plant:"어승생",type:"수도꼭지 노후",cl:0.58,bact:0.0,cnt:10},
+{addr:"제주시 애월읍 봉성로 75",lat:33.4195076950678,lon:126.312053710191,plant:"어승생",type:"수도꼭지 노후",cl:0.546,bact:0.0,cnt:16},
+{addr:"제주시 애월읍 일주서로",lat:33.440071422183,lon:126.283384085996,plant:"유수암",type:"수도꼭지 노후",cl:0.695,bact:0.0,cnt:10},
+{addr:"제주시 애월읍 일주서로 6711",lat:33.4727058465873,lon:126.368467240766,plant:"유수암",type:"수도꼭지 노후",cl:0.619,bact:0.0,cnt:16},
+{addr:"제주시 애월읍 중산간서로",lat:33.4029815362464,lon:126.28946629641,plant:"애월",type:"수도꼭지 일반",cl:0.55,bact:0.0,cnt:1},
+{addr:"제주시 애월읍 중산간서로 6703-11",lat:33.4622726167214,lon:126.445022172007,plant:"애월",type:"수도꼭지 일반",cl:0.45,bact:0.0,cnt:1},
+{addr:"제주시 애월읍 하소로",lat:33.4466024518671,lon:126.390985171088,plant:"유수암",type:"수도꼭지 노후",cl:0.66,bact:0.0,cnt:10},
+{addr:"제주시 애월읍 하소로 157",lat:33.4675414924359,lon:126.393680864818,plant:"유수암",type:"수도꼭지 노후",cl:0.598,bact:0.0,cnt:16},
+{addr:"제주시 연동",lat:33.4881587278278,lon:126.496886364512,plant:"애월",type:"수도꼭지 일반",cl:0.599,bact:0.0,cnt:14},
+{addr:"제주시 연동 266-2",lat:33.483171483561,lon:126.488823912879,plant:"애월",type:"수도꼭지 노후",cl:0.479,bact:0.0,cnt:16},
+{addr:"제주시 연동4길",lat:33.4842133465072,lon:126.487858795977,plant:"유수암",type:"수도꼭지 일반",cl:0.602,bact:0.0,cnt:10},
+{addr:"제주시 연동4길 32",lat:33.4831542406123,lon:126.487464994583,plant:"유수암",type:"수도꼭지 일반",cl:0.502,bact:0.0,cnt:16},
+{addr:"제주시 연삼로",lat:33.502175508085,lon:126.546419961878,plant:"오라",type:"수도꼭지 일반",cl:0.604,bact:0.0,cnt:20},
+{addr:"제주시 연삼로 127-23",lat:33.4942020515772,lon:126.505927050218,plant:"유수암",type:"수도꼭지 일반",cl:0.508,bact:0.0,cnt:16},
+{addr:"제주시 연삼로 197-7",lat:33.4937732133384,lon:126.512541198291,plant:"오라",type:"수도꼭지 일반",cl:0.481,bact:0.0,cnt:16},
+{addr:"제주시 연수로",lat:33.5042197599764,lon:126.545922316409,plant:"조천",type:"수도꼭지 노후",cl:0.635,bact:0.0,cnt:10},
+{addr:"제주시 연수로 19",lat:33.503949164039,lon:126.54603769911,plant:"조천",type:"수도꼭지 노후",cl:0.528,bact:0.0,cnt:16},
+{addr:"제주시 오도길",lat:33.4923840153326,lon:126.460200792963,plant:"월산",type:"수도꼭지 노후",cl:0.442,bact:0.0,cnt:10},
+{addr:"제주시 오도길 31",lat:33.4923869414059,lon:126.46062430892,plant:"월산",type:"수도꼭지 노후",cl:0.419,bact:0.0,cnt:16},
+{addr:"제주시 오라로10길",lat:33.4942692910968,lon:126.511493545838,plant:"오라",type:"수도꼭지 노후",cl:0.572,bact:0.0,cnt:10},
+{addr:"제주시 오라로10길 6",lat:33.4951473789528,lon:126.511591919123,plant:"오라",type:"수도꼭지 노후",cl:0.495,bact:0.0,cnt:16},
+{addr:"제주시 용화로4길",lat:33.509334195527,lon:126.504848538432,plant:"오라",type:"수도꼭지 일반",cl:0.385,bact:0.0,cnt:10},
+{addr:"제주시 용화로4길 2",lat:33.5097758320202,lon:126.504767778208,plant:"오라",type:"수도꼭지 일반",cl:0.386,bact:0.0,cnt:16},
+{addr:"제주시 우도면 우도로",lat:33.5077168242563,lon:126.954223301277,plant:"남원(우도)",type:"수도꼭지 일반",cl:0.7,bact:0.0,cnt:8},
+{addr:"제주시 우도면 우도로 153",lat:33.5064709731652,lon:126.952977665422,plant:"남원(우도)",type:"수도꼭지 일반",cl:0.562,bact:0.0,cnt:4},
+{addr:"제주시 우도면 우도로 280",lat:33.5166481151892,lon:126.951655650743,plant:"남원(우도)",type:"수도꼭지 일반",cl:0.575,bact:0.0,cnt:4},
+{addr:"제주시 우도면 천진길",lat:33.4986841879963,lon:126.947389238701,plant:"남원(우도)",type:"수도꼭지 일반",cl:0.688,bact:0.0,cnt:4},
+{addr:"제주시 우도면 천진길 10",lat:33.4948478462977,lon:126.951557254459,plant:"남원(우도)",type:"수도꼭지 일반",cl:0.585,bact:14.25,cnt:4},
+{addr:"제주시 원노형6길",lat:33.4840373674235,lon:126.482824705883,plant:"유수암",type:"수도꼭지 일반",cl:0.56,bact:0.0,cnt:10},
+{addr:"제주시 원노형6길 31-13",lat:33.4831908356013,lon:126.483878025124,plant:"유수암",type:"수도꼭지 일반",cl:0.536,bact:0.0,cnt:16},
+{addr:"제주시 이도이동",lat:33.4970469392181,lon:126.535290947589,plant:"조천",type:"수도꼭지 일반",cl:0.537,bact:0.0,cnt:10},
+{addr:"제주시 이도이동 2033",lat:33.4896587998917,lon:126.533938577975,plant:"조천",type:"수도꼭지 일반",cl:0.416,bact:0.0,cnt:16},
+{addr:"제주시 일도이동",lat:33.5116350824125,lon:126.538286876716,plant:"조천",type:"수도꼭지 일반",cl:0.52,bact:0.0,cnt:10},
+{addr:"제주시 일도이동 318",lat:33.5099442938,lon:126.537262740878,plant:"조천",type:"수도꼭지 일반",cl:0.449,bact:0.0,cnt:16},
+{addr:"제주시 일주동로",lat:33.5552745201279,lon:126.736649477072,plant:"별도봉",type:"수도꼭지 노후",cl:0.55,bact:0.0,cnt:10},
+{addr:"제주시 일주동로 157",lat:33.5186245151971,lon:126.561392726619,plant:"별도봉",type:"수도꼭지 노후",cl:0.536,bact:0.0,cnt:16},
+{addr:"제주시 절물3길",lat:33.4908171732205,lon:126.433565063813,plant:"월산",type:"수도꼭지 일반",cl:0.472,bact:0.0,cnt:10},
+{addr:"제주시 절물3길 32-4",lat:33.4899169894989,lon:126.432906267386,plant:"월산",type:"수도꼭지 일반",cl:0.484,bact:0.0,cnt:16},
+{addr:"제주시 정원로",lat:33.4792625390679,lon:126.478137126138,plant:"애월",type:"수도꼭지 일반",cl:0.542,bact:0.0,cnt:10},
+{addr:"제주시 정원로 50",lat:33.4791376264224,lon:126.47624624632,plant:"애월",type:"수도꼭지 일반",cl:0.501,bact:0.0,cnt:16},
+{addr:"제주시 조천읍 곱은달길",lat:33.5133939379384,lon:126.67122467135,plant:"조천",type:"수도꼭지 일반",cl:0.49,bact:0.0,cnt:10},
+{addr:"제주시 조천읍 곱은달길 19",lat:33.5141627891213,lon:126.671281176882,plant:"조천",type:"수도꼭지 일반",cl:0.45,bact:0.0,cnt:16},
+{addr:"제주시 조천읍 신북로",lat:33.5414946491433,lon:126.648952657646,plant:"조천",type:"수도꼭지 일반",cl:0.438,bact:0.0,cnt:30},
+{addr:"제주시 조천읍 신북로 259",lat:33.5382683073989,lon:126.639539257942,plant:"조천",type:"수도꼭지 노후",cl:0.395,bact:0.0,cnt:16},
+{addr:"제주시 조천읍 신북로 264",lat:33.5382626826321,lon:126.640271390147,plant:"조천",type:"수도꼭지 일반",cl:0.388,bact:0.0,cnt:16},
+{addr:"제주시 조천읍 신북로 54",lat:33.5331801824281,lon:126.620146746198,plant:"조천",type:"수도꼭지 일반",cl:0.314,bact:0.0,cnt:16},
+{addr:"제주시 조천읍 조와로",lat:33.5189002599285,lon:126.634914061903,plant:"조천",type:"수도꼭지 일반",cl:0.58,bact:0.0,cnt:10},
+{addr:"제주시 조천읍 조와로 366",lat:33.5040983060945,lon:126.6355847083,plant:"조천",type:"수도꼭지 일반",cl:0.513,bact:0.0,cnt:16},
+{addr:"제주시 조천읍 함덕6길",lat:33.5402667765533,lon:126.661090783385,plant:"구좌",type:"수도꼭지 일반",cl:0.49,bact:0.0,cnt:10},
+{addr:"제주시 조천읍 함덕6길 33",lat:33.5407881512026,lon:126.661183710178,plant:"구좌",type:"수도꼭지 일반",cl:0.483,bact:0.0,cnt:15},
+{addr:"제주시 조천읍 함덕서4길",lat:33.5383034905025,lon:126.664575752157,plant:"구좌",type:"수도꼭지 노후",cl:0.565,bact:0.0,cnt:10},
+{addr:"제주시 조천읍 함덕서4길 60-12",lat:33.5386893333463,lon:126.667134181938,plant:"구좌",type:"수도꼭지 노후",cl:0.546,bact:0.0,cnt:16},
+{addr:"제주시 중앙로",lat:33.4879722763341,lon:126.540067806574,plant:"별도봉",type:"수도꼭지 노후",cl:0.582,bact:0.0,cnt:10},
+{addr:"제주시 중앙로 2",lat:33.518147567942,lon:126.523954676516,plant:"별도봉",type:"수도꼭지 노후",cl:0.477,bact:0.0,cnt:16},
+{addr:"제주시 중앙로7길",lat:33.5148553448392,lon:126.526595412615,plant:"별도봉",type:"수도꼭지 일반",cl:0.56,bact:0.0,cnt:10},
+{addr:"제주시 중앙로7길 15",lat:33.5150582697264,lon:126.526377102562,plant:"별도봉",type:"수도꼭지 일반",cl:0.509,bact:0.0,cnt:15},
+{addr:"제주시 중앙로8길",lat:33.5146329024262,lon:126.522760147524,plant:"별도봉",type:"수도꼭지 일반",cl:0.555,bact:0.0,cnt:10},
+{addr:"제주시 중앙로8길 18",lat:33.5149928260172,lon:126.521383690283,plant:"별도봉",type:"수도꼭지 일반",cl:0.453,bact:0.0,cnt:15},
+{addr:"제주시 진남로2길",lat:33.52085438889,lon:126.563783698471,plant:"별도봉",type:"수도꼭지 일반",cl:0.536,bact:0.0,cnt:10},
+{addr:"제주시 진남로2길 31",lat:33.5213975775321,lon:126.563445344694,plant:"별도봉",type:"수도꼭지 일반",cl:0.544,bact:0.0,cnt:15},
+{addr:"제주시 천수동로",lat:33.5066842274561,lon:126.546651186971,plant:"조천",type:"수도꼭지 일반",cl:0.5,bact:0.0,cnt:10},
+{addr:"제주시 천수동로 2",lat:33.5088712893714,lon:126.543527341934,plant:"조천",type:"수도꼭지 일반",cl:0.481,bact:0.0,cnt:16},
+{addr:"제주시 천수로9길",lat:33.5049858259092,lon:126.542242509054,plant:"조천",type:"수도꼭지 일반",cl:0.613,bact:0.0,cnt:10},
+{addr:"제주시 천수로9길 10",lat:33.505444969569,lon:126.54259858041,plant:"조천",type:"수도꼭지 일반",cl:0.496,bact:0.0,cnt:16},
+{addr:"제주시 첨단동길",lat:33.4573958412079,lon:126.581169682451,plant:"어승생",type:"수도꼭지 일반",cl:0.51,bact:0.0,cnt:10},
+{addr:"제주시 첨단동길 92",lat:33.4547867199073,lon:126.579764162228,plant:"어승생",type:"수도꼭지 일반",cl:0.549,bact:0.0,cnt:16},
+{addr:"제주시 추자면 추자로",lat:33.9447243893409,lon:126.312798546403,plant:"추자",type:"수도꼭지 일반",cl:0.342,bact:0.0,cnt:30},
+{addr:"제주시 추자면 추자로 553-10",lat:33.9446488872604,lon:126.32520916346,plant:"추자",type:"수도꼭지 노후",cl:0.342,bact:0.0,cnt:16},
+{addr:"제주시 추자면 추자로 756",lat:33.9558189142756,lon:126.332481843667,plant:"추자",type:"수도꼭지 일반",cl:0.328,bact:0.0,cnt:16},
+{addr:"제주시 추자면 추자로 86",lat:33.9605247559098,lon:126.295652494104,plant:"추자",type:"수도꼭지 노후",cl:0.35,bact:0.0,cnt:16},
+{addr:"제주시 한경면 고락로",lat:33.3055548300739,lon:126.208887659648,plant:"금악",type:"수도꼭지 노후",cl:0.495,bact:0.0,cnt:10},
+{addr:"제주시 한경면 고락로 30",lat:33.3030903123226,lon:126.182848468611,plant:"금악",type:"수도꼭지 노후",cl:0.478,bact:0.0,cnt:14},
+{addr:"제주시 한림읍 귀덕14길",lat:33.4345206373209,lon:126.296073906217,plant:"한림",type:"수도꼭지 노후",cl:0.625,bact:0.0,cnt:10},
+{addr:"제주시 한림읍 귀덕14길 14-5",lat:33.4418366695746,lon:126.293160783073,plant:"한림",type:"수도꼭지 노후",cl:0.651,bact:0.0,cnt:16},
+{addr:"제주시 한림읍 금악로",lat:33.3658125343881,lon:126.304175932773,plant:"금악",type:"수도꼭지 일반",cl:0.578,bact:0.0,cnt:10},
+{addr:"제주시 한림읍 금악로 2",lat:33.3574619628047,lon:126.296071765909,plant:"금악",type:"수도꼭지 일반",cl:0.551,bact:0.0,cnt:15},
+{addr:"제주시 한림읍 한림로",lat:33.4009604398531,lon:126.250302460887,plant:"한림",type:"수도꼭지 일반",cl:0.64,bact:0.0,cnt:10},
+{addr:"제주시 한림읍 한림로 400-7",lat:33.3976306004543,lon:126.245897775946,plant:"한림",type:"수도꼭지 일반",cl:0.621,bact:0.0,cnt:16},
+{addr:"제주시 한림읍 한림중앙로",lat:33.4027203261797,lon:126.270630586843,plant:"한림",type:"수도꼭지 노후",cl:0.697,bact:0.0,cnt:10},
+{addr:"제주시 한림읍 한림중앙로 71-9",lat:33.4096918414655,lon:126.268544091817,plant:"한림",type:"수도꼭지 노후",cl:0.659,bact:0.0,cnt:16},
+{addr:"제주시 한림읍 한창로",lat:33.3467214948549,lon:126.313417122132,plant:"금악",type:"수도꼭지 노후",cl:0.578,bact:0.0,cnt:10},
+{addr:"제주시 한림읍 한창로 1295-1",lat:33.3563456100943,lon:126.296470531243,plant:"금악",type:"수도꼭지 노후",cl:0.555,bact:0.0,cnt:16}
+];
+
+const map = L.map('map').setView([33.38, 126.55], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution:'© OpenStreetMap contributors', maxZoom:19
+}).addTo(map);
+
+let searchMarker = null, highlightLayers = [];
+
+// 전체 지점 렌더
+POINTS.forEach(p => {
+  const color = PLANT_COLORS[p.plant] || '#888';
+  L.circleMarker([p.lat, p.lon], {
+    radius:6, color:'white', weight:1.5,
+    fillColor:color, fillOpacity:0.85
+  }).addTo(map).bindPopup(`
+    <b>${p.addr}</b><br>
+    정수장: ${p.plant}<br>
+    잔류염소: ${p.cl??'-'} mg/L<br>
+    일반세균: ${p.bact??'-'} CFU/mL<br>
+    검사횟수: ${p.cnt}회
+  `);
+});
+
+document.getElementById('legend-count').textContent = POINTS.length;
+
+function haversine(lat1,lon1,lat2,lon2){
+  const R=6371000, r=Math.PI/180;
+  const dLat=(lat2-lat1)*r, dLon=(lon2-lon1)*r;
+  const a=Math.sin(dLat/2)**2+Math.cos(lat1*r)*Math.cos(lat2*r)*Math.sin(dLon/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function qCard(label, val, unit, std) {
+  let st = 'good';
+  if (val === null || val === undefined) return `<div class="quality-card"><div class="quality-label">${label}</div><div class="quality-value">-</div><div class="quality-std">기준: ${std}</div></div>`;
+  if (label === '잔류염소') { if(val < 0.1 || val > 4.0) st='bad'; else if(val > 3.0) st='warn'; }
+  if (label === '일반세균') { if(val > 100) st='bad'; else if(val > 10) st='warn'; }
+  return `<div class="quality-card ${st}">
+    <div class="quality-label">${label}</div>
+    <div class="quality-value">${val.toFixed(2)}<span class="quality-unit"> ${unit}</span></div>
+    <div class="quality-std">기준: ${std}</div>
+  </div>`;
+}
+
+const KAKAO_API_KEY = '13529b5dfe05028aef0839d6be576a73';
+
+async function search() {
+  const raw = document.getElementById('search-input').value.trim();
+  if(!raw) return;
+  const query = raw.includes('제주') ? raw : '제주특별자치도 ' + raw;
+  document.getElementById('loading').style.display='block';
+  document.getElementById('history-dropdown').classList.remove('open');
+  try {
+    let sLat, sLon, jibunAddr=null, roadAddr=null;
+    const kakaoRes = await fetch(
+      `https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(query)}&analyze_type=similar`,
+      { headers: { 'Authorization': `KakaoAK ${KAKAO_API_KEY}` } }
+    );
+    const kakaoData = await kakaoRes.json();
+    if (kakaoData.documents && kakaoData.documents.length > 0) {
+      const doc = kakaoData.documents[0];
+      sLat = parseFloat(doc.y);
+      sLon = parseFloat(doc.x);
+      jibunAddr = doc.address ? doc.address.address_name : null;
+      roadAddr  = doc.road_address ? doc.road_address.address_name : null;
+    } else {
+      const nomRes = await fetch(
+        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1&countrycodes=kr`,
+        {headers:{'User-Agent':'jeju-water-quality-map/1.0'}}
+      );
+      const nomData = await nomRes.json();
+      if (!nomData.length) {
+        alert('주소를 찾을 수 없습니다.\n예) 서귀포시 동홍북로22번길 5  또는  제주시 연삼로 19');
+        document.getElementById('loading').style.display='none';
+        return;
+      }
+      sLat = parseFloat(nomData[0].lat);
+      sLon = parseFloat(nomData[0].lon);
+    }
+    saveToHistory(raw);
+    showResults(sLat, sLon, raw, jibunAddr, roadAddr);
+  } catch(e) { alert('오류: '+e.message); }
+  document.getElementById('loading').style.display='none';
+}
+
+function showResults(lat, lon, inputAddr, jibunAddr, roadAddr) {
+  if(searchMarker) map.removeLayer(searchMarker);
+  highlightLayers.forEach(l=>map.removeLayer(l));
+  highlightLayers=[];
+
+  searchMarker = L.marker([lat,lon],{
+    icon:L.divIcon({
+      html:`<div style="width:20px;height:20px;background:#0077b6;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,0.4)"></div>`,
+      iconSize:[20,20],iconAnchor:[10,10]
+    })
+  }).addTo(map).bindPopup(`<b>검색 위치</b><br>${inputAddr}`).openPopup();
+  map.setView([lat,lon],14);
+
+  const distances = POINTS.map(p=>({...p, dist:haversine(lat,lon,p.lat,p.lon)})).sort((a,b)=>a.dist-b.dist);
+  const nearest5  = distances.slice(0,5);
+  const nearestPlant = nearest5[0].plant;
+  const samePlant = distances.filter(p=>p.plant===nearestPlant);
+
+  samePlant.forEach(p=>{
+    const l=L.circleMarker([p.lat,p.lon],{
+      radius:7,color:'#0077b6',weight:2.5,
+      fillColor:PLANT_COLORS[p.plant]||'#888',fillOpacity:0.9
+    }).addTo(map).bindPopup(`<b>${p.addr}</b><br>정수장: ${p.plant}<br>잔류염소: ${p.cl??'-'} mg/L`);
+    highlightLayers.push(l);
+  });
+
+  nearest5.forEach((p,i)=>{
+    const ml=L.marker([p.lat,p.lon],{
+      icon:L.divIcon({
+        html:`<div style="width:22px;height:22px;background:#e74c3c;color:white;border:2px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:bold;box-shadow:0 2px 6px rgba(0,0,0,0.35)">${i+1}</div>`,
+        iconSize:[22,22],iconAnchor:[11,11]
+      })
+    }).addTo(map).bindPopup(`<b>${p.addr}</b><br>정수장: ${p.plant}`);
+    highlightLayers.push(ml);
+  });
+
+  // 같은 정수장 평균 수질
+  const clVals  = samePlant.map(p=>p.cl).filter(v=>v!==null&&v!==undefined);
+  const bactVals= samePlant.map(p=>p.bact).filter(v=>v!==null&&v!==undefined);
+  const avgCl   = clVals.length   ? clVals.reduce((a,b)=>a+b,0)/clVals.length   : null;
+  const avgBact = bactVals.length ? bactVals.reduce((a,b)=>a+b,0)/bactVals.length : null;
+
+  const color = PLANT_COLORS[nearestPlant]||'#888';
+
+  const nearbyHTML = nearest5.map((p,i)=>`
+    <div class="nearby-item" onclick="map.setView([${p.lat},${p.lon}],16)">
+      <div class="nearby-rank"># ${i+1} 가까운 측정지점</div>
+      <div class="nearby-addr">${p.addr}</div>
+      <div class="nearby-meta">
+        <span class="nearby-dist">${Math.round(p.dist)}m</span>
+        · 잔류염소 ${p.cl??'-'} mg/L · 세균 ${p.bact??'-'} CFU
+      </div>
+    </div>`).join('');
+
+  document.getElementById('panel-body').innerHTML=`
+    <div class="section">
+      <div class="section-title">검색 주소</div>
+      ${jibunAddr ? `<div style="font-size:11px;color:#888;margin-bottom:2px">지번</div><div class="input-addr" style="margin-bottom:6px">${jibunAddr}</div>` : ''}
+      ${roadAddr  ? `<div style="font-size:11px;color:#888;margin-bottom:2px">도로명</div><div class="input-addr">${roadAddr}</div>` : ''}
+      ${!jibunAddr && !roadAddr ? `<div class="input-addr">${inputAddr}</div>` : ''}
+    </div>
+    <div class="section">
+      <div class="section-title">담당 정수장</div>
+      <span class="plant-badge" style="background:${color}">${nearestPlant} 정수장</span>
+      <div style="font-size:13px;color:#555;margin-bottom:8px">
+        이 정수장 <b>${samePlant.length}개</b> 지점 평균 수질 (2024~2026)
+      </div>
+      <div class="quality-grid">
+        ${qCard('잔류염소', avgCl,   'mg/L', '0.1~4.0')}
+        ${qCard('일반세균', avgBact, 'CFU/mL', '≤ 100')}
+      </div>
+      <div style="margin-top:8px;font-size:11px;color:#888">🔵 지도: 파란 테두리 = 같은 정수장 지점</div>
+    </div>
+    <div class="section">
+      <div class="section-title">🔴 가장 가까운 측정지점 TOP 5</div>
+      <div class="nearby-list">${nearbyHTML}</div>
+      <div style="margin-top:8px;font-size:11px;color:#888">항목 클릭 시 지도에서 해당 지점으로 이동</div>
+    </div>`;
+
+  document.getElementById('result-panel').classList.add('open');
+}
+
+function closePanel() { document.getElementById('result-panel').classList.remove('open'); }
+
+document.getElementById('search-input').addEventListener('keypress', e=>{ if(e.key==='Enter') search(); });
+document.addEventListener('click', e=>{
+  if(!e.target.closest('#search-bar')&&!e.target.closest('#history-dropdown'))
+    document.getElementById('history-dropdown').classList.remove('open');
+});
+</script>
+<div id="update-badge">데이터: 2024~2026년 | 지점: <span id="legend-count2"></span></div>
+<script>document.getElementById('legend-count2').textContent=POINTS.length;</script>
+</body>
+</html>
